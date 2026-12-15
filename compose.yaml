@@ -1,0 +1,52 @@
+# SignalTap on one small VPS. See docs/deployment.md for the first-time setup.
+#
+#   docker compose run --rm listener setup     # once: config.yaml
+#   docker compose run --rm listener login     # once: Telegram login
+#   docker compose up -d                       # listener (+ bot if .env sets COMPOSE_PROFILES=bot)
+#   docker compose exec listener signaltap next   # what an agent calls
+
+x-signaltap: &signaltap
+  # Published by .github/workflows/release.yml. SIGNALTAP_TAG (in .env) picks
+  # main, latest or a version; 'docker compose build' makes it from this folder instead.
+  image: ghcr.io/k4speeer/signaltap:${SIGNALTAP_TAG:-main}
+  build: .
+  restart: unless-stopped
+  volumes:
+    - ./data:/data            # config, encrypted session, queue (owned by uid 10001)
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  listener:
+    <<: *signaltap
+    command: ["run"]
+    secrets: [signaltap_passphrase]
+    healthcheck:
+      test: ["CMD", "signaltap", "health"]
+      interval: 60s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    mem_limit: 256m
+    cpus: 0.5
+
+  bot:
+    <<: *signaltap
+    profiles: ["bot"]
+    command: ["bot"]
+    secrets: [signaltap_bot_token]
+    environment:
+      SIGNALTAP_BOT_TOKEN_FILE: /run/secrets/signaltap_bot_token
+    mem_limit: 128m
+    cpus: 0.25
+
+secrets:
+  signaltap_passphrase:
+    file: ./secrets/passphrase
+  signaltap_bot_token:
+    file: ./secrets/bot_token

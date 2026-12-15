@@ -1,0 +1,13 @@
+# Runs 'signaltap-update auto' for the timer: it pulls the newest SignalTap image
+# and restarts only what changed, but only while AUTO_UPDATE=on in .env.
+# Install steps: docs/deployment.md ("Automatic updates").
+[Unit]
+Description=Update SignalTap to the newest published image (if AUTO_UPDATE=on)
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=SIGNALTAP_DIR=/opt/signaltap
+ExecStart=/usr/local/bin/signaltap-update auto

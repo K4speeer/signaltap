@@ -1,0 +1,113 @@
+#!/bin/sh
+# signaltap-update: keep a Docker install of SignalTap on the newest image.
+#
+#   signaltap-update status          is auto-update on, when it runs next, what runs now
+#   signaltap-update on              turn automatic updates on (the systemd timer)
+#   signaltap-update off             turn them off; nothing changes until you update by hand
+#   signaltap-update interval 1h     how often to check (systemd time: 15min, 1h, 6h, 1d)
+#   signaltap-update now             update right now, even when auto-update is off
+#   signaltap-update auto            what the timer runs: updates only when AUTO_UPDATE=on
+#
+# Settings live in .env next to compose.yaml (SIGNALTAP_DIR, default /opt/signaltap):
+#   AUTO_UPDATE=on|off   AUTO_UPDATE_INTERVAL=15min   SIGNALTAP_TAG=main|latest|<version>
+# Install steps: docs/deployment.md ("Automatic updates").
+set -eu
+
+DIR=${SIGNALTAP_DIR:-/opt/signaltap}
+ENV_FILE="$DIR/.env"
+TIMER=signaltap-update.timer
+DROPIN_DIR=/etc/systemd/system/$TIMER.d
+DROPIN=$DROPIN_DIR/interval.conf
+
+die() { echo "signaltap-update: $*" >&2; exit 1; }
+
+setting() {  # setting NAME DEFAULT: read NAME from .env
+    value=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$ENV_FILE" 2>/dev/null | tail -n 1 | tr -d "\"'")
+    echo "${value:-$2}"
+}
+
+set_setting() {  # set_setting NAME VALUE: write NAME=VALUE into .env, keeping the rest
+    [ -f "$ENV_FILE" ] || die "no $ENV_FILE (copy deploy/docker/env.example there first)"
+    if grep -q "^[[:space:]]*$1[[:space:]]*=" "$ENV_FILE"; then
+        sed -i "s|^[[:space:]]*$1[[:space:]]*=.*|$1=$2|" "$ENV_FILE"
+    else
+        printf '%s=%s\n' "$1" "$2" >> "$ENV_FILE"
+    fi
+}
+
+need_root() { [ "$(id -u)" -eq 0 ] || die "run it with sudo"; }
+
+is_on() {
+    case $(setting AUTO_UPDATE on | tr '[:upper:]' '[:lower:]') in
+        on|true|yes|1) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+write_interval() {  # the timer's period, as a drop-in so the unit file stays untouched
+    mkdir -p "$DROPIN_DIR"
+    printf '[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec=%s\n' "$1" > "$DROPIN"
+    systemctl daemon-reload
+}
+
+update() {
+    cd "$DIR"
+    echo "pulling ghcr.io/k4speeer/signaltap:$(setting SIGNALTAP_TAG main)"
+    docker compose pull --quiet
+    docker compose up -d --remove-orphans  # restarts only containers whose image changed
+    docker image prune -f >/dev/null || true
+    echo "up to date"
+}
+
+case "${1:-status}" in
+    status)
+        if is_on; then echo "auto-update:  on (AUTO_UPDATE in $ENV_FILE)"
+        else echo "auto-update:  off (AUTO_UPDATE in $ENV_FILE)"; fi
+        echo "interval:     $(setting AUTO_UPDATE_INTERVAL 15min)"
+        echo "image tag:    $(setting SIGNALTAP_TAG main)"
+        echo "timer:        $(systemctl is-enabled "$TIMER" 2>/dev/null || echo not installed), $(systemctl is-active "$TIMER" 2>/dev/null || true)"
+        next=$(systemctl show "$TIMER" -p NextElapseUSecRealtime --value 2>/dev/null || true)
+        [ -n "$next" ] && echo "next check:   $next"
+        last=$(systemctl show signaltap-update.service -p ExecMainExitTimestamp --value 2>/dev/null || true)
+        [ -n "$last" ] && echo "last check:   $last ($(systemctl show signaltap-update.service -p Result --value))"
+        if [ -f "$DIR/compose.yaml" ]; then
+            echo "running:"
+            (cd "$DIR" && docker compose images 2>/dev/null) | sed 's/^/  /' || true
+        fi
+        ;;
+    on)
+        need_root
+        set_setting AUTO_UPDATE on
+        write_interval "$(setting AUTO_UPDATE_INTERVAL 15min)"
+        systemctl enable --now "$TIMER"
+        echo "auto-update on: checking every $(setting AUTO_UPDATE_INTERVAL 15min)"
+        ;;
+    off)
+        need_root
+        set_setting AUTO_UPDATE off
+        systemctl disable --now "$TIMER" 2>/dev/null || true
+        echo "auto-update off. Update by hand with: sudo signaltap-update now"
+        ;;
+    interval)
+        need_root
+        [ $# -eq 2 ] || die "usage: signaltap-update interval <15min|1h|6h|1d>"
+        systemd-analyze timespan "$2" >/dev/null 2>&1 || die "'$2' is not a time span (try 15min, 1h, 1d)"
+        set_setting AUTO_UPDATE_INTERVAL "$2"
+        write_interval "$2"
+        if is_on; then systemctl restart "$TIMER"; fi
+        echo "interval set to $2"
+        ;;
+    now)
+        need_root
+        update
+        ;;
+    auto)
+        if is_on; then update; else echo "auto-update is off; nothing to do"; fi
+        ;;
+    -h|--help|help)
+        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+        ;;
+    *)
+        die "unknown command '$1' (try: status, on, off, interval, now)"
+        ;;
+esac

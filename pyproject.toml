@@ -1,0 +1,55 @@
+[project]
+name = "signaltap"
+version = "0.1.0"
+description = "Read-only Telegram channel listener that turns trading-signal messages into a durable SQLite event queue for AI agents"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Idris Taha" }]
+requires-python = ">=3.11"
+keywords = ["telegram", "telethon", "trading-signals", "sqlite", "queue", "ai-agents"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Communications :: Chat",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
+dependencies = [
+    "telethon>=1.43,<2",
+    "pyyaml>=6.0",
+    "cryptography>=43",
+]
+
+[project.scripts]
+signaltap = "signaltap.cli:main"
+
+[project.optional-dependencies]
+mcp = [
+    "mcp>=2.3,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # emoji and Arabic text in messages and tests

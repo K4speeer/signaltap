@@ -1,0 +1,33 @@
+# SignalTap configuration example. 'signaltap setup' writes a real one to
+# $SIGNALTAP_HOME/config.yaml (default ~/.config/signaltap/config.yaml), mode 600.
+# The running listener and bot reload it by themselves; a broken edit is ignored.
+
+api_id: 1234567                       # from https://my.telegram.org
+api_hash: "0123456789abcdef0123456789abcdef"   # quoted; or leave it out and use the
+                                      # 'api_hash' credential (SIGNALTAP_API_HASH_FILE)
+
+# Chats to monitor. Nothing else is read. Ids come from 'signaltap list-ids'.
+# Quote numeric ids. Private chats work by id (the account must be a member).
+channels:
+  - '-1001234567890'                  # a private channel, by id
+  - '@public_signals'                 # a public channel, by username
+  # - 'https://t.me/c/1234567890/42'  # a message link of a private chat also works
+
+keywords:                             # case-insensitive; a match makes a message a signal
+  - buy
+  - sell
+  - long
+  - short
+match_mode: word                      # word: 'buy' does not match 'buyers'; substring: it does
+
+stale_after: 900                      # seconds: a new signal expires if not claimed in time
+catchup_limit: 100                    # messages per chat re-read at start-up
+reconcile_interval: 300               # seconds between safety re-checks (0 = off)
+reconcile_limit: 30                   # messages per chat per re-check
+# db_path: /var/lib/signaltap/queue.db   # default: $SIGNALTAP_HOME/queue.db
+
+bot:                                  # optional status bot; off without a token and an owner id
+  admin_ids: [123456789]              # who may use it; 'signaltap bot --whoami' finds your id
+  notify_signals: true                # also post every new signal, update and deletion
+  stuck_after: 300                    # alert when a claim is not acked within this many seconds
+  in_listener: false                  # true: 'signaltap run' runs the bot too, no 'signaltap bot'

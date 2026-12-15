@@ -1,0 +1,59 @@
+# SignalTap listener. Install steps: docs/deployment.md (systemd section).
+[Unit]
+Description=SignalTap Telegram listener
+Documentation=https://github.com/K4speeer/signaltap
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=signaltap
+Group=signaltap
+Environment=SIGNALTAP_HOME=/var/lib/signaltap
+ExecStart=/usr/local/bin/signaltap run
+Restart=always
+RestartSec=10
+# The listener pings the watchdog every 30 s; a hung process is restarted.
+WatchdogSec=120
+TimeoutStartSec=120
+
+# The session passphrase, as a systemd credential (read from
+# $CREDENTIALS_DIRECTORY/passphrase). Encrypted at rest (systemd >= 250):
+LoadCredentialEncrypted=passphrase:/etc/credstore.encrypted/signaltap-passphrase
+# Older systemd: a root-only (600) plain file instead:
+#LoadCredential=passphrase:/etc/signaltap/passphrase
+# Only with bot.in_listener: true (the status bot inside this process):
+#LoadCredentialEncrypted=bot_token:/etc/credstore.encrypted/signaltap-bot-token
+
+StateDirectory=signaltap
+StateDirectoryMode=0700
+UMask=0077
+
+# Small VPS budget
+MemoryMax=256M
+CPUQuota=50%
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+# Switch it on and off with 'sudo signaltap-update on|off'; set the period with
+# 'sudo signaltap-update interval 1h' (it writes a drop-in that replaces the line below).
+[Unit]
+Description=Check for a new SignalTap image
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+RandomizedDelaySec=60
+Persistent=true
+
+[Install]
+WantedBy=timers.target

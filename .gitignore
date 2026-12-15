@@ -1,0 +1,21 @@
+# Python and tooling
+__pycache__/
+*.py[oc]
+build/
+dist/
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets and runtime data: never commit these
+*.session
+*.session-journal
+session.enc
+config.yaml
+*.db
+*.db-wal
+*.db-shm
+/data/
+/secrets/
+.env
