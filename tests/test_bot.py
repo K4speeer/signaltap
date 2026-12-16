@@ -1,11 +1,12 @@
 """The status bot, without the network."""
 
+import asyncio
 from datetime import timedelta
 
 import pytest
 from conftest import BASE, CHAT, NOW, make_config
 
-from signaltap.bot import StatusBot, bot_settings_problem, chunks, whoami
+from signaltap.bot import BotAPIError, StatusBot, bot_settings_problem, chunks, plain, whoami
 from signaltap.config import ConfigWatcher, write_raw
 from signaltap.ingest import Incoming, ingest
 from signaltap.store import iso
@@ -49,7 +50,7 @@ def test_stuck_and_recent_commands(bot, store):
     assert "No stuck claims" in bot.handle(ADMIN, "/stuck")
     put(store, "buy SOL", 1)
     store.claim_next(iso(NOW), "hermes")  # NOW is in the past, so the claim is old
-    reply = bot.handle(ADMIN, "/stuck")
+    reply = plain(bot.handle(ADMIN, "/stuck"))
     assert "#1" in reply and "claimed by hermes" in reply
     assert "buy SOL" in bot.handle(ADMIN, "/recent 3")
 
@@ -81,6 +82,24 @@ def test_whoami_lists_senders_and_confirms_updates():
     assert api.calls[-1] == ("getUpdates", {"offset": 9, "timeout": 0})
 
 
+def test_whoami_keeps_polling_past_telegrams_long_poll_cap():
+    class Slow:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, method, **params):
+            self.calls.append(params)
+            if "offset" in params:
+                return []
+            if len(self.calls) < 3:  # Telegram returned empty after its ~50 s cap
+                return []
+            return [{"update_id": 1, "message": {"chat": {"id": 5, "type": "private"}}}]
+
+    api = Slow()
+    assert whoami(api, 300)[0]["id"] == 5
+    assert [c["timeout"] for c in api.calls[:3]] == [50, 50, 50]
+
+
 def test_bot_settings_problem():
     assert "no bot token" in bot_settings_problem((1,), None)
     assert "bot.admin_ids" in bot_settings_problem((), "t")
@@ -91,7 +110,7 @@ def test_status_and_help(bot, store):
     beat(store)
     put(store, "buy BTC")
     assert "/pause" in bot.handle(ADMIN, "/help")
-    assert "events: new=1" in bot.handle(ADMIN, "/status@SignalTapBot")
+    assert "Events: new=1" in plain(bot.handle(ADMIN, "/status@SignalTapBot"))
 
 
 def test_pause_and_resume_from_telegram(bot, store):
@@ -152,7 +171,7 @@ def test_expired_failed_and_stuck_alerts(bot, store):
 
     store.finish(claimed["id"], "failed", iso(stuck_time), "exchange down")
     notes = bot.collect(stuck_time)
-    assert any("failed: exchange down" in n for n in notes)
+    assert any("failed: exchange down" in plain(n) for n in notes)
 
 
 def test_notify_signals_off_keeps_alerts_only(tmp_path, store):
@@ -168,3 +187,57 @@ def test_notify_signals_off_keeps_alerts_only(tmp_path, store):
 def test_chunks_respect_the_limit():
     parts = chunks(["a" * 60, "b" * 60, "c" * 60], limit=130)
     assert parts == ["a" * 60 + "\n\n" + "b" * 60, "c" * 60]
+
+
+def test_text_from_telegram_cannot_inject_html(bot, store):
+    beat(store)
+    bot.collect(NOW)
+    put(store, 'buy <a href="https://evil.example">BTC</a> & <b>now</b>', 1)
+    note = bot.collect(NOW)[0]
+    assert "<a href" not in note and "&lt;a href" in note and "&amp;" in note
+    assert "<b>Signal #1</b>" in note and "<blockquote>" in note
+    assert 'buy <a href="https://evil.example">BTC</a> & <b>now</b>' in plain(note)
+    assert "&lt;b&gt;now" in bot.handle(ADMIN, "/pending")
+
+
+def test_long_replies_are_split_between_lines():
+    lines = [f"<b>#{i}</b> " + "x" * 50 for i in range(10)]
+    parts = chunks(["\n".join(lines)], limit=130)
+    assert all(len(p) <= 130 for p in parts)
+    assert all(p.count("<b>") == p.count("</b>") for p in parts)
+    assert "\n".join(parts) == "\n".join(lines)
+
+
+def test_send_falls_back_to_plain_text(bot):
+    class Picky:
+        def __init__(self):
+            self.sent = []
+
+        def call(self, method, **params):
+            if "parse_mode" in params:
+                raise BotAPIError("sendMessage: Bad Request: can't parse entities")
+            self.sent.append(params["text"])
+
+    bot.api = Picky()
+    asyncio.run(bot.send(ADMIN, "<b>Signal #1</b> &amp; more"))
+    assert bot.api.sent == ["Signal #1 & more"]
+
+
+def test_command_menu_is_set_for_owners_only(bot):
+    class Menu:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, method, **params):
+            self.calls.append((method, params))
+
+    bot.api = Menu()
+    asyncio.run(bot.set_menu())
+    asyncio.run(bot.set_menu())  # once per owner, not on every tick
+    assert len(bot.api.calls) == 1
+    method, params = bot.api.calls[0]
+    assert method == "setMyCommands"
+    assert params["scope"] == {"type": "chat", "chat_id": ADMIN}
+    assert {"command": "status", "description": "listener health and queue counts"} in params[
+        "commands"
+    ]
