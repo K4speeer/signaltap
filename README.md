@@ -33,7 +33,7 @@ At start-up and every few minutes, SignalTap re-reads recent messages, so nothin
 | `config.example.yaml` | an annotated example config |
 | `Dockerfile`, `compose.yaml` | run it with Docker |
 | `deploy/systemd/` | run it as a systemd service |
-| `docs/` | [deployment](docs/deployment.md) and the [event format](docs/consumer.md) |
+| `docs/` | [deployment](docs/deployment.md), the [event format](docs/consumer.md) and the [real Telegram smoke test](docs/smoke-test.md) |
 
 ## Connect it to Telegram
 
@@ -208,7 +208,7 @@ The Telegram session is encrypted with AES-256-GCM under your passphrase (scrypt
 - Text only. A photo is recorded with its caption, but text inside an image is not read.
 - Keyword matching is a simple first filter; do the real parsing in your own program.
 - A message deleted before SignalTap saw it is never seen.
-- The Telegram layer has so far been tested against a fake client only. Try it on a private test channel first.
+- The unit tests use a fake Telegram client. The Telegram layer was also tested live against real Telegram on 2026-12-16: login, `list-ids`, new messages, edits, deletions, a 3-minute network outage, catch-up after a restart and every status bot command and alert all passed. See [docs/smoke-test.md](docs/smoke-test.md) to repeat it.
 - Automating a user account is subject to Telegram's terms. SignalTap only reads, which keeps the risk low.
 - No warranty (see the license). You are responsible for what you do with the messages.
 

@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows [Kee
 First release, a rewrite of an earlier prototype.
 
 ### Added
+- Status bot messages use Telegram formatting (bold headings, quoted message text); text from watched chats is escaped, and a message Telegram cannot parse is resent as plain text. Owners get a command menu when they type `/`; nobody else sees it.
+- Tested live against real Telegram, including the status bot; see `docs/smoke-test.md`.
 - Read-only listener for chosen Telegram chats, including private chats by id; updates from every other chat are dropped immediately.
 - `list-ids` with kind, public/private, a monitored marker, search and JSON output; `t.me/c/...` links accepted as chat ids.
 - Event queue with a signal lifecycle: `signal`, `update` and `delete` events, superseding of unclaimed events, and expiry of unclaimed signals.
